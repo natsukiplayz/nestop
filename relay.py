@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""Relay server: sits in the middle so your PC (the agent) and your
-browser (the controller) can find each other even behind NAT/firewalls.
-
-Deploy this alone, e.g. on Render, same as your Telegram bot:
-  start command: uvicorn relay:app --host 0.0.0.0 --port $PORT
-
-How pairing works:
-  - You pick a CODE yourself (e.g. a random 8-char string).
-  - The agent connects to  wss://<your-relay>/ws/agent/<CODE>
-  - The controller page connects to wss://<your-relay>/ws/controller/<CODE>
-  - Whoever has the CODE can pair, so treat it like a password:
-    long, random, and only shared between your own PC and your own browser.
-  - Only one agent and one controller per CODE; a second attempt to
-    claim the same side is rejected.
-"""
-
 import asyncio
 import logging
 

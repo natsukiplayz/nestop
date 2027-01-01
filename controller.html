@@ -47,24 +47,41 @@
   }
   #dot.live { background: #7fffa0; }
   #dot.connecting { background: #ffd24f; }
-  #kbdHint {
-    position: absolute; top: 8px; left: 8px; font-size: 12px; color: var(--text);
-    background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  /* Floating menu button — lives INSIDE #screen-wrap so it's still
+     visible in fullscreen (everything outside #screen-wrap is hidden
+     by the browser once fullscreen is active). */
+  #menuBtn {
+    position: absolute; top: 12px; right: 12px; z-index: 30;
+    width: 46px; height: 46px; border-radius: 50%; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; box-shadow: 0 2px 8px rgba(0,0,0,.4);
   }
-  #toolbar, #shellBar {
-    padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--border);
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  #menuPanel {
+    position: absolute; top: 66px; right: 12px; z-index: 30;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; min-width: 200px; box-shadow: 0 4px 16px rgba(0,0,0,.5);
+    display: none; flex-direction: column; gap: 8px;
+    max-height: calc(100% - 90px); overflow-y: auto;
   }
-  #toolbar input[type=text], #shellBar input[type=text] {
-    background: #0f1115; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px 10px; flex: 1; min-width: 160px;
-  }
+  #menuPanel.open { display: flex; }
+  #menuPanel .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  #menuPanel button { flex: 1; white-space: nowrap; }
   #qualityWrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  #qualityWrap input[type=range] { width: 90px; }
+  #qualityWrap input[type=range] { flex: 1; }
+  #shellBar { display: none; flex-direction: column; gap: 6px; }
+  #shellBar input[type=text] {
+    background: #0f1115; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; width: 100%;
+  }
   #shellOutput {
-    background: #0f1115; color: #7fffa0; font-family: monospace; font-size: 12px;
-    padding: 10px 16px; max-height: 140px; overflow-y: auto; white-space: pre-wrap;
-    border-top: 1px solid var(--border); display: none;
+    background: #0f1115; color: #7fffa0; font-family: monospace; font-size: 11px;
+    padding: 8px; max-height: 120px; overflow-y: auto; white-space: pre-wrap;
+    border-radius: 6px; display: none;
+  }
+  #kbdHint {
+    position: absolute; top: 12px; left: 12px; font-size: 12px; color: var(--text);
+    background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 6px; cursor: pointer;
+    z-index: 20;
   }
   /* Real input field, kept off-screen but focusable — focusing it is what
      triggers the phone's own native keyboard. Not display:none/hidden,
@@ -89,26 +106,32 @@
   <img id="screen" alt="Remote screen will appear here once connected" />
   <span id="kbdHint" onclick="openKeyboard()">⌨️ Tap for keyboard</span>
   <input id="kbdInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-</div>
 
-<div id="toolbar">
-  <button class="secondary" onclick="openKeyboard()">⌨️ Keyboard</button>
-  <button class="secondary" onclick="sendKey('enter')">Enter</button>
-  <button class="secondary" onclick="sendKey('backspace')">⌫</button>
-  <button class="secondary" onclick="sendKey('tab')">Tab</button>
-  <button class="secondary" onclick="sendKey('esc')">Esc</button>
-  <button class="secondary" onclick="toggleFullscreen()">⛶ Fullscreen</button>
-  <button class="secondary" onclick="toggleShell()">Shell</button>
-  <div id="qualityWrap">
-    Clarity
-    <input id="qualitySlider" type="range" min="30" max="95" value="75"
-      oninput="send({type:'quality', value: parseInt(this.value)})">
+  <button id="menuBtn" onclick="toggleMenu()">☰</button>
+  <div id="menuPanel">
+    <div class="row">
+      <button onclick="openKeyboard()">⌨️ Keyboard</button>
+      <button onclick="toggleFullscreen()">⛶ Fullscreen</button>
+    </div>
+    <div class="row">
+      <button class="secondary" onclick="sendKey('enter')">Enter</button>
+      <button class="secondary" onclick="sendKey('backspace')">⌫</button>
+      <button class="secondary" onclick="sendKey('tab')">Tab</button>
+      <button class="secondary" onclick="sendKey('esc')">Esc</button>
+    </div>
+    <div id="qualityWrap">
+      Clarity
+      <input id="qualitySlider" type="range" min="30" max="95" value="75"
+        oninput="send({type:'quality', value: parseInt(this.value)})">
+    </div>
+    <button class="secondary" onclick="toggleShellPanel()">Shell command</button>
+    <div id="shellBar">
+      <input id="shellInput" type="text" placeholder="Windows command, e.g. dir" onkeydown="if(event.key==='Enter') sendShell()"/>
+      <button onclick="sendShell()">Run</button>
+      <div id="shellOutput"></div>
+    </div>
+    <button class="danger" onclick="disconnectAll()">Disconnect</button>
   </div>
-</div>
-<div id="shellOutput"></div>
-<div id="shellBar" style="display:none">
-  <input id="shellInput" type="text" placeholder="Windows command, e.g. dir" onkeydown="if(event.key==='Enter') sendShell()"/>
-  <button onclick="sendShell()">Run</button>
 </div>
 
 <script>
@@ -225,8 +248,19 @@ function pointerUp(clientX, clientY) {
   press = null;
 }
 
+// The menu button/panel and keyboard hint live inside #screen-wrap (so
+// they still show up in fullscreen), so taps on THEM must not also be
+// read as a remote click on whatever's behind them.
+function isOwnUI(target) {
+  return menuPanel.contains(target) || target === menuBtn || target.id === 'kbdHint';
+}
+
 // Mouse (desktop)
-screenWrap.addEventListener('mousedown', (e) => { e.preventDefault(); pointerDown(e.clientX, e.clientY); });
+screenWrap.addEventListener('mousedown', (e) => {
+  if (isOwnUI(e.target)) return;
+  e.preventDefault();
+  pointerDown(e.clientX, e.clientY);
+});
 window.addEventListener('mousemove', (e) => { if (press) pointerMove(e.clientX, e.clientY); });
 window.addEventListener('mouseup', (e) => { if (press) pointerUp(e.clientX, e.clientY); });
 
@@ -236,12 +270,14 @@ img.addEventListener('dblclick', (e) => {
 });
 
 screenWrap.addEventListener('wheel', (e) => {
+  if (isOwnUI(e.target)) return;
   e.preventDefault();
   send({ type: 'scroll', dy: Math.round(-e.deltaY / 2) });
 }, { passive: false });
 
 // Touch (phone/tablet)
 screenWrap.addEventListener('touchstart', (e) => {
+  if (isOwnUI(e.target)) return;
   e.preventDefault();
   if (e.touches.length === 2) {
     pinch = { lastY: (e.touches[0].clientY + e.touches[1].clientY) / 2 };
@@ -331,7 +367,7 @@ function toggleFullscreen() {
   }
 }
 
-function toggleShell() {
+function toggleShellPanel() {
   shellVisible = !shellVisible;
   document.getElementById('shellBar').style.display = shellVisible ? 'flex' : 'none';
 }
@@ -342,6 +378,22 @@ function sendShell() {
   send({ type: 'shell', cmd: el.value });
   el.value = '';
 }
+
+// ---- Floating menu ----
+const menuPanel = document.getElementById('menuPanel');
+const menuBtn = document.getElementById('menuBtn');
+
+function toggleMenu() {
+  menuPanel.classList.toggle('open');
+}
+
+// Tapping/clicking anywhere on the screen itself (not the menu or its
+// button) closes the menu, same as any normal dropdown.
+document.addEventListener('click', (e) => {
+  if (!menuPanel.contains(e.target) && e.target !== menuBtn) {
+    menuPanel.classList.remove('open');
+  }
+});
 </script>
 </body>
 </html>

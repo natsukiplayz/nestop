@@ -32,8 +32,8 @@ from PIL import ImageGrab
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 pyautogui.FAILSAFE = True  # slam the mouse to a screen corner to abort any pyautogui action
-FRAME_DELAY = 0.2  # ~5 fps; raise this number to use less bandwidth
-JPEG_QUALITY = 40
+FRAME_DELAY = 0.15  # ~6-7 fps; raise this number to use less bandwidth
+JPEG_QUALITY = 75  # controller can override live with a {"type":"quality"} command
 
 KEYPRESS_MAP = {
     "enter": "enter", "tab": "tab", "esc": "escape", "backspace": "backspace",
@@ -101,6 +101,17 @@ async def handle_command(ws, raw: str):
 
     elif kind == "doubleclick":
         pyautogui.doubleClick(cmd["x"], cmd["y"])
+
+    elif kind == "mousedown":
+        # Paired with mouseup by the controller for touch drags: this lets
+        # a finger press-drag-release act like a real mouse drag (moving
+        # icons, selecting text, etc), not just isolated taps.
+        pyautogui.moveTo(cmd["x"], cmd["y"], duration=0)
+        pyautogui.mouseDown(button=cmd.get("button", "left"))
+
+    elif kind == "mouseup":
+        pyautogui.moveTo(cmd["x"], cmd["y"], duration=0)
+        pyautogui.mouseUp(button=cmd.get("button", "left"))
 
     elif kind == "scroll":
         pyautogui.scroll(int(cmd.get("dy", 0)))

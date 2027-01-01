@@ -2,398 +2,258 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PC Controller</title>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --bg: #111418; --panel: #1b1f26; --text: #e8eaed; --muted: #9aa3ad;
-    --accent: #4f8cff; --border: #2a2f37; --danger: #ff5c5c;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
-    display: flex; flex-direction: column; height: 100vh;
-  }
-  #setup {
-    padding: 16px; background: var(--panel); border-bottom: 1px solid var(--border);
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  }
-  #setup input {
-    background: #0f1115; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px 10px; flex: 1; min-width: 140px;
-  }
-  button {
-    background: var(--accent); color: white; border: none; border-radius: 6px;
-    padding: 8px 14px; cursor: pointer; font-size: 14px;
-  }
-  button.secondary { background: #2a2f37; }
-  button.danger { background: var(--danger); }
-  #status { font-size: 13px; color: var(--muted); padding: 0 16px; }
-  #screen-wrap {
-    flex: 1; overflow: auto; display: flex; align-items: flex-start;
-    justify-content: center; background: #000; position: relative;
-    touch-action: none; /* we handle drag/scroll ourselves, don't let the page do it */
-  }
-  #screen-wrap:fullscreen { align-items: center; background: #000; }
-  #screen-wrap:fullscreen #screen { max-height: 100vh; }
-  #screen {
-    max-width: 100%; cursor: crosshair; display: block; user-select: none;
-    -webkit-user-drag: none;
-  }
-  #dot {
-    width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
-    display: inline-block; margin-right: 6px; flex-shrink: 0;
-  }
-  #dot.live { background: #7fffa0; }
-  #dot.connecting { background: #ffd24f; }
-  /* Floating menu button — lives INSIDE #screen-wrap so it's still
-     visible in fullscreen (everything outside #screen-wrap is hidden
-     by the browser once fullscreen is active). */
-  #menuBtn {
-    position: absolute; top: 12px; right: 12px; z-index: 30;
-    width: 46px; height: 46px; border-radius: 50%; padding: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 20px; box-shadow: 0 2px 8px rgba(0,0,0,.4);
-  }
-  #menuPanel {
-    position: absolute; top: 66px; right: 12px; z-index: 30;
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-    padding: 12px; min-width: 200px; box-shadow: 0 4px 16px rgba(0,0,0,.5);
-    display: none; flex-direction: column; gap: 8px;
-    max-height: calc(100% - 90px); overflow-y: auto;
-  }
-  #menuPanel.open { display: flex; }
-  #menuPanel .row { display: flex; gap: 6px; flex-wrap: wrap; }
-  #menuPanel button { flex: 1; white-space: nowrap; }
-  #qualityWrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  #qualityWrap input[type=range] { flex: 1; }
-  #shellBar { display: none; flex-direction: column; gap: 6px; }
-  #shellBar input[type=text] {
-    background: #0f1115; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px 10px; width: 100%;
-  }
-  #shellOutput {
-    background: #0f1115; color: #7fffa0; font-family: monospace; font-size: 11px;
-    padding: 8px; max-height: 120px; overflow-y: auto; white-space: pre-wrap;
-    border-radius: 6px; display: none;
-  }
-  #kbdHint {
-    position: absolute; top: 12px; left: 12px; font-size: 12px; color: var(--text);
-    background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 6px; cursor: pointer;
-    z-index: 20;
-  }
-  /* Real input field, kept off-screen but focusable — focusing it is what
-     triggers the phone's own native keyboard. Not display:none/hidden,
-     since hidden fields can't be focused on most mobile browsers. */
-  #kbdInput {
-    position: fixed; top: -1000px; left: 0; width: 1px; height: 1px;
-    opacity: 0; border: none; padding: 0;
-  }
+:root{--a:.55;--ink:#ffd27a;--hot:#ff5fa2;--cy:#5ff2e0;--glass:rgba(24,12,40,var(--a))}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#0d0618}
+body,button,input{font:19px VT323,"Courier New",monospace;color:var(--ink)}
+#stage{position:fixed;inset:0;height:100dvh;background:#000}
+#view{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;touch-action:none}
+#screen{max-width:100%;max-height:100%;user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none;cursor:crosshair}
+#screen:not([src]){display:none}
+#empty{position:absolute;color:var(--cy);text-align:center;padding:20px;pointer-events:none}
+.glass{background:var(--glass);border:2px solid var(--ink);box-shadow:3px 3px 0 rgba(255,95,162,.6)}
+button{background:var(--glass);border:2px solid;border-color:#ffe8b8 #8a5a20 #8a5a20 #ffe8b8;min-width:44px;min-height:40px;padding:2px 10px;cursor:pointer;touch-action:manipulation}
+button:active,button.on{background:var(--ink);color:#1a0b2e;border-color:#8a5a20 #ffe8b8 #ffe8b8 #8a5a20}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cy)}
+input[type=text]{background:rgba(0,0,0,.6);border:2px solid var(--ink);padding:6px 8px;width:100%;min-width:0}
+#top{position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+#top>*{pointer-events:auto}
+#status{padding:6px 10px}
+#dot{display:inline-block;width:10px;height:10px;background:#888;margin-right:8px}
+#dot.live{background:#7fffa0}#dot.wait{background:#ffd24f}
+.win{position:absolute;z-index:2;left:50%;transform:translateX(-50%);width:min(420px,calc(100% - 16px));max-height:70%;overflow:auto;padding:10px;display:none;flex-direction:column;gap:8px}
+.win.open{display:flex}
+#setup{top:64px}
+#menu,#shell{bottom:calc(70px + env(safe-area-inset-bottom))}
+.row{display:flex;flex-wrap:wrap;gap:6px}.row>button{flex:1}
+label{display:flex;align-items:center;gap:8px}label input{flex:1;accent-color:var(--hot)}
+#out{color:#7fffa0;white-space:pre-wrap;max-height:30vh;overflow:auto;background:rgba(0,0,0,.6);padding:6px}
+#bar{position:absolute;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;white-space:nowrap}
+#kbd{position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px}
+#stage.hide .win,#stage.hide #status,#stage.hide #bar>:not(#hideBtn){display:none}
 </style>
 </head>
 <body>
-
-<div id="setup">
-  <input id="relayUrl" type="text" placeholder="wss://your-relay.onrender.com" />
-  <input id="code" type="text" placeholder="pairing code" />
-  <button id="connectBtn" onclick="connect()">Connect</button>
-  <button class="secondary" onclick="disconnectAll()">Disconnect</button>
-</div>
-<div id="status"><span id="dot"></span><span id="statusText">Not connected.</span></div>
-
-<div id="screen-wrap">
-  <img id="screen" alt="Remote screen will appear here once connected" />
-  <span id="kbdHint" onclick="openKeyboard()">⌨️ Tap for keyboard</span>
-  <input id="kbdInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-
-  <button id="menuBtn" onclick="toggleMenu()">☰</button>
-  <div id="menuPanel">
-    <div class="row">
-      <button onclick="openKeyboard()">⌨️ Keyboard</button>
-      <button onclick="toggleFullscreen()">⛶ Fullscreen</button>
-    </div>
-    <div class="row">
-      <button class="secondary" onclick="sendKey('enter')">Enter</button>
-      <button class="secondary" onclick="sendKey('backspace')">⌫</button>
-      <button class="secondary" onclick="sendKey('tab')">Tab</button>
-      <button class="secondary" onclick="sendKey('esc')">Esc</button>
-    </div>
-    <div id="qualityWrap">
-      Clarity
-      <input id="qualitySlider" type="range" min="30" max="95" value="75"
-        oninput="send({type:'quality', value: parseInt(this.value)})">
-    </div>
-    <button class="secondary" onclick="toggleShellPanel()">Shell command</button>
-    <div id="shellBar">
-      <input id="shellInput" type="text" placeholder="Windows command, e.g. dir" onkeydown="if(event.key==='Enter') sendShell()"/>
-      <button onclick="sendShell()">Run</button>
-      <div id="shellOutput"></div>
-    </div>
-    <button class="danger" onclick="disconnectAll()">Disconnect</button>
+<div id="stage">
+  <div id="view">
+    <img id="screen" alt="Remote PC screen">
+    <div id="empty">No signal.<br>Enter your relay URL and pairing code, then press Connect.</div>
   </div>
+
+  <div id="top">
+    <div id="status" class="glass" role="status"><span id="dot"></span><span id="text">Not connected</span></div>
+    <button data-open="setup">Link</button>
+  </div>
+
+  <div id="setup" class="win glass open">
+    <input id="relay" type="text" placeholder="wss://your-relay.onrender.com" autocapitalize="off" spellcheck="false">
+    <input id="code" type="text" placeholder="pairing code" autocapitalize="off" spellcheck="false">
+    <div class="row"><button id="connect">Connect</button><button id="disconnect">Disconnect</button></div>
+  </div>
+
+  <div id="menu" class="win glass">
+    <div class="row">
+      <button data-key="enter">Enter</button><button data-key="backspace">Bksp</button>
+      <button data-key="tab">Tab</button><button data-key="esc">Esc</button>
+    </div>
+    <div class="row">
+      <button data-nav="ArrowLeft">←</button><button data-nav="ArrowUp">↑</button>
+      <button data-nav="ArrowDown">↓</button><button data-nav="ArrowRight">→</button>
+      <button data-nav="Delete">Del</button>
+    </div>
+    <div class="row">
+      <button data-ctrl="a">Select all</button><button data-ctrl="c">Copy</button>
+      <button data-ctrl="v">Paste</button><button data-ctrl="z">Undo</button>
+    </div>
+    <div class="row"><button data-scroll="120">Scroll up</button><button data-scroll="-120">Scroll down</button></div>
+    <label>Clarity <input id="quality" type="range" min="30" max="95" value="75"></label>
+    <label>Glass <input id="alpha" type="range" min="10" max="95" value="55"></label>
+  </div>
+
+  <div id="shell" class="win glass">
+    <input id="cmd" type="text" placeholder="Windows command, e.g. dir" autocapitalize="off" spellcheck="false">
+    <button id="run">Run command</button>
+    <div id="out">Output appears here.</div>
+  </div>
+
+  <div id="bar" class="glass">
+    <button id="click" title="Change tap type">Left</button>
+    <button id="kbdBtn">Keys</button>
+    <button data-open="menu">Menu</button>
+    <button data-open="shell">Cmd</button>
+    <button id="full">Full</button>
+    <button id="hideBtn">Hide</button>
+  </div>
+  <input id="kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Remote keyboard">
 </div>
 
 <script>
-let ws = null;
-const img = document.getElementById('screen');
-const screenWrap = document.getElementById('screen-wrap');
-const kbdHint = document.getElementById('kbdHint');
-const kbdInput = document.getElementById('kbdInput');
-const dot = document.getElementById('dot');
-const statusText = document.getElementById('statusText');
-const shellOutput = document.getElementById('shellOutput');
-let shellVisible = false;
+const $ = id => document.getElementById(id);
+const img = $('screen'), view = $('view'), kbd = $('kbd'), stage = $('stage');
+let ws = null, frame = null;
 
-function setStatus(text, state) {
-  // state: 'off' | 'connecting' | 'live'
-  statusText.textContent = text;
-  dot.className = state === 'live' ? 'live' : state === 'connecting' ? 'connecting' : '';
+function status(t, s){ $('text').textContent = t; $('dot').className = s || ''; }
+function send(o){
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; }
+  status('Not connected. Press Link.');
+  return false;
 }
-
-function connect() {
-  const relay = document.getElementById('relayUrl').value.trim();
-  const code = document.getElementById('code').value.trim();
-  if (!relay || !code) { alert('Enter the relay URL and pairing code.'); return; }
-
-  const url = relay.replace(/\/$/, '') + '/ws/controller/' + encodeURIComponent(code);
-  ws = new WebSocket(url);
-  ws.binaryType = 'blob';
-  setStatus('Connecting…', 'connecting');
-
-  ws.onopen = () => setStatus('Connected. Waiting for the agent…', 'connecting');
-
-  ws.onmessage = (event) => {
-    if (event.data instanceof Blob) {
-      const urlObj = URL.createObjectURL(event.data);
-      const old = img.src;
-      img.src = urlObj;
+function disconnect(){
+  if (ws) { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); }
+  ws = null;
+  status('Disconnected');
+}
+function connect(){
+  const relay = $('relay').value.trim().replace(/\/+$/, ''), code = $('code').value.trim();
+  if (!relay || !code) return status('Enter relay URL and code');
+  disconnect();
+  try { ws = new WebSocket(relay + '/ws/controller/' + encodeURIComponent(code)); }
+  catch { return status('Bad relay URL. It starts with wss://'); }
+  status('Connecting…', 'wait');
+  ws.onopen = () => status('Waiting for agent…', 'wait');
+  ws.onclose = () => { status('Disconnected'); $('setup').classList.add('open'); };
+  ws.onerror = () => status('Connection error');
+  ws.onmessage = e => {
+    if (e.data instanceof Blob) {
+      const old = frame;
+      frame = URL.createObjectURL(e.data);
       img.onload = () => { if (old) URL.revokeObjectURL(old); };
-      setStatus('Live.', 'live');
+      img.src = frame;
+      $('empty').hidden = true;
+      if ($('dot').className !== 'live') $('setup').classList.remove('open');
+      status('Live', 'live');
     } else {
       try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'shell_result') {
-          shellOutput.style.display = 'block';
-          shellOutput.textContent = msg.output;
-        }
-      } catch (e) {}
+        const m = JSON.parse(e.data);
+        if (m.type === 'shell_result') $('out').textContent = m.output || '(no output)';
+      } catch {}
     }
   };
-
-  ws.onclose = () => setStatus('Disconnected.', 'off');
-  ws.onerror = () => setStatus('Connection error — check the relay URL and code.', 'off');
 }
 
-function disconnectAll() {
-  if (ws) ws.close();
-  ws = null;
-  setStatus('Disconnected.', 'off');
-}
+/* Pointer input: only the screen image sends mouse events, so overlay buttons never click through */
+const modes = ['Left', 'Right', 'Double'];
+let mode = 0, press = null, scrollY = null;
+const points = new Map();
 
-function send(obj) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
-}
-
-// Translate a point on the (possibly scaled) <img> to the remote screen's
-// own pixel coordinates, using the image's natural size.
-function toRemoteCoords(clientX, clientY) {
-  const rect = img.getBoundingClientRect();
-  const scaleX = img.naturalWidth / rect.width || 1;
-  const scaleY = img.naturalHeight / rect.height || 1;
+function pos(e){
+  const r = img.getBoundingClientRect();
+  const clamp = (v, max) => Math.max(0, Math.min(max - 1, Math.round(v)));
   return {
-    x: Math.round((clientX - rect.left) * scaleX),
-    y: Math.round((clientY - rect.top) * scaleY),
+    x: clamp((e.clientX - r.left) * img.naturalWidth / r.width, img.naturalWidth),
+    y: clamp((e.clientY - r.top) * img.naturalHeight / r.height, img.naturalHeight)
   };
 }
+const avgY = () => [...points.values()].reduce((a, b) => a + b, 0) / points.size;
 
-// ---- Unified pointer handling (mouse AND touch) ----
-// A short tap/click = click. A press that moves = a real drag (mousedown
-// at the start point, moves while held, mouseup on release) so dragging
-// icons, selecting text, etc. actually works. A long press that doesn't
-// move = right-click, since touch has no right mouse button.
-const DRAG_THRESHOLD = 8;   // px of movement before it counts as a drag
-const LONG_PRESS_MS = 500;
-
-let press = null;       // {x, y, startTime, dragging}
-let pinch = null;       // two-finger scroll state
-
-function pointerDown(clientX, clientY) {
-  const { x, y } = toRemoteCoords(clientX, clientY);
-  press = { startX: x, startY: y, startTime: Date.now(), dragging: false };
-}
-
-function pointerMove(clientX, clientY) {
+img.addEventListener('contextmenu', e => e.preventDefault());
+img.addEventListener('dragstart', e => e.preventDefault());
+img.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  img.setPointerCapture(e.pointerId);
+  points.set(e.pointerId, e.clientY);
+  if (points.size > 1) {
+    if (press && press.drag) send({type:'mouseup', ...press.last, button:'left'});
+    press = null; scrollY = avgY();
+    return;
+  }
+  const p = pos(e);
+  press = {start:p, last:p, cx:e.clientX, cy:e.clientY, time:Date.now(), drag:false, right:e.button === 2};
+});
+img.addEventListener('pointermove', e => {
+  if (!points.has(e.pointerId)) return;
+  points.set(e.pointerId, e.clientY);
+  if (points.size > 1) {
+    const y = avgY(), dy = Math.round(scrollY - y);
+    if (dy) { send({type:'scroll', dy}); scrollY = y; }
+    return;
+  }
   if (!press) return;
-  const { x, y } = toRemoteCoords(clientX, clientY);
-  if (!press.dragging) {
-    const moved = Math.hypot(x - press.startX, y - press.startY);
-    if (moved > DRAG_THRESHOLD) {
-      press.dragging = true;
-      send({ type: 'mousedown', x: press.startX, y: press.startY, button: 'left' });
-    }
+  press.last = pos(e);
+  if (!press.drag && !press.right && Math.hypot(e.clientX - press.cx, e.clientY - press.cy) > 8) {
+    press.drag = true;
+    send({type:'mousedown', ...press.start, button:'left'});
   }
-  if (press.dragging) send({ type: 'move', x, y });
-}
-
-function pointerUp(clientX, clientY) {
+  if (press.drag) send({type:'move', ...press.last});
+});
+function release(e){
+  points.delete(e.pointerId);
   if (!press) return;
-  const { x, y } = toRemoteCoords(clientX, clientY);
-  if (press.dragging) {
-    send({ type: 'mouseup', x, y, button: 'left' });
-  } else {
-    const held = Date.now() - press.startTime;
-    send({ type: 'click', x, y, button: held > LONG_PRESS_MS ? 'right' : 'left' });
-  }
-  press = null;
+  const p = press; press = null;
+  if (p.drag) return send({type:'mouseup', ...p.last, button:'left'});
+  if (e.type === 'pointercancel') return;
+  const right = p.right || Date.now() - p.time > 500 || mode === 1;
+  if (!right && mode === 2) send({type:'doubleclick', ...p.start});
+  else send({type:'click', ...p.start, button: right ? 'right' : 'left'});
 }
+img.addEventListener('pointerup', release);
+img.addEventListener('pointercancel', release);
+view.addEventListener('wheel', e => { e.preventDefault(); send({type:'scroll', dy:Math.round(-e.deltaY / 2)}); }, {passive:false});
 
-// The menu button/panel and keyboard hint live inside #screen-wrap (so
-// they still show up in fullscreen), so taps on THEM must not also be
-// read as a remote click on whatever's behind them.
-function isOwnUI(target) {
-  return menuPanel.contains(target) || target === menuBtn || target.id === 'kbdHint';
-}
-
-// Mouse (desktop)
-screenWrap.addEventListener('mousedown', (e) => {
-  if (isOwnUI(e.target)) return;
-  e.preventDefault();
-  pointerDown(e.clientX, e.clientY);
+/* Keyboard: a hidden field with one spare space, so Backspace works on phones.
+   Comparing old and new text handles autocorrect without duplicates. */
+let prev = ' ';
+const reset = () => { kbd.value = prev = ' '; };
+kbd.addEventListener('focus', reset);
+kbd.addEventListener('blur', () => $('kbdBtn').classList.remove('on'));
+kbd.addEventListener('input', () => {
+  const now = kbd.value;
+  let i = 0;
+  while (i < prev.length && i < now.length && prev[i] === now[i]) i++;
+  for (let n = i; n < prev.length; n++) send({type:'keypress', key:'backspace'});
+  if (now.length > i) send({type:'type', text:now.slice(i)});
+  prev = now;
+  if (!now) reset();
 });
-window.addEventListener('mousemove', (e) => { if (press) pointerMove(e.clientX, e.clientY); });
-window.addEventListener('mouseup', (e) => { if (press) pointerUp(e.clientX, e.clientY); });
-
-img.addEventListener('dblclick', (e) => {
-  const { x, y } = toRemoteCoords(e.clientX, e.clientY);
-  send({ type: 'doubleclick', x, y });
-});
-
-screenWrap.addEventListener('wheel', (e) => {
-  if (isOwnUI(e.target)) return;
+kbd.addEventListener('keydown', e => {
+  const nav = ['Enter','Backspace','Tab','Escape','Delete','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+  const altGr = e.getModifierState('AltGraph');
+  if (altGr || !(e.ctrlKey || e.altKey || e.metaKey || nav.includes(e.key))) return;
   e.preventDefault();
-  send({ type: 'scroll', dy: Math.round(-e.deltaY / 2) });
-}, { passive: false });
-
-// Touch (phone/tablet)
-screenWrap.addEventListener('touchstart', (e) => {
-  if (isOwnUI(e.target)) return;
-  e.preventDefault();
-  if (e.touches.length === 2) {
-    pinch = { lastY: (e.touches[0].clientY + e.touches[1].clientY) / 2 };
-    press = null; // a second finger cancels any single-finger press
-  } else if (e.touches.length === 1) {
-    pinch = null;
-    const t = e.touches[0];
-    pointerDown(t.clientX, t.clientY);
-  }
-}, { passive: false });
-
-screenWrap.addEventListener('touchmove', (e) => {
-  e.preventDefault();
-  if (pinch && e.touches.length === 2) {
-    const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-    send({ type: 'scroll', dy: Math.round(pinch.lastY - y) });
-    pinch.lastY = y;
-  } else if (press && e.touches.length === 1) {
-    const t = e.touches[0];
-    pointerMove(t.clientX, t.clientY);
-  }
-}, { passive: false });
-
-screenWrap.addEventListener('touchend', (e) => {
-  e.preventDefault();
-  if (pinch) { pinch = null; return; }
-  if (press) {
-    const t = e.changedTouches[0];
-    pointerUp(t.clientX, t.clientY);
-  }
-}, { passive: false });
-
-// ---- Keyboard ----
-// Tapping the hint or the Keyboard button focuses a real (invisible)
-// text input, which is what makes the phone's own keyboard pop up —
-// autocorrect, emoji picker, number row switch, all of it, for free.
-function openKeyboard() {
-  kbdInput.value = '';
-  kbdInput.focus();
-  kbdHint.style.display = 'none';
-}
-
-kbdInput.addEventListener('blur', () => { kbdHint.style.display = 'block'; });
-
-kbdInput.addEventListener('keydown', (e) => {
-  // Printable letters/numbers are handled by the 'input' event below,
-  // since that's what actually fires reliably from on-screen keyboards.
-  // Here we only forward navigation keys and modifier combinations —
-  // things a soft keyboard usually can't generate an 'input' event for.
-  const navKeys = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete',
-                    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-  if (e.ctrlKey || e.altKey || e.metaKey || navKeys.includes(e.key)) {
-    e.preventDefault();
-    const mods = [];
-    if (e.ctrlKey) mods.push('ctrl');
-    if (e.altKey) mods.push('alt');
-    if (e.shiftKey) mods.push('shift');
-    if (e.metaKey) mods.push('meta');
-    send({ type: 'keydown', key: e.key, mods });
-    kbdInput.value = '';
-  }
+  const mods = ['ctrl','alt','shift','meta'].filter(m => e[m + 'Key']);
+  send({type:'keydown', key:e.key, mods});
+  reset();
 });
 
-kbdInput.addEventListener('input', (e) => {
-  const val = e.target.value;
-  if (e.inputType === 'insertLineBreak') {
-    send({ type: 'keypress', key: 'enter' });
-  } else if (e.inputType === 'deleteContentBackward' && !val) {
-    send({ type: 'keypress', key: 'backspace' });
-  } else if (val) {
-    // Covers typed text, autocorrect swaps, predictive/swipe typing —
-    // whatever ended up in the field is what gets sent.
-    send({ type: 'type', text: val });
-  }
-  kbdInput.value = ''; // clear so the field never grows unbounded
+/* Buttons */
+document.querySelectorAll('button').forEach(b => {
+  /* keep the phone keyboard open while tapping other buttons */
+  b.addEventListener('pointerdown', e => e.preventDefault());
 });
+const on = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b.dataset, b));
+on('[data-key]', d => send({type:'keypress', key:d.key}));
+on('[data-nav]', d => send({type:'keydown', key:d.nav, mods:[]}));
+on('[data-ctrl]', d => send({type:'keydown', key:d.ctrl, mods:['ctrl']}));
+on('[data-scroll]', d => send({type:'scroll', dy:Number(d.scroll)}));
+on('[data-open]', d => document.querySelectorAll('.win').forEach(w =>
+  w.classList.toggle('open', w.id === d.open && !w.classList.contains('open'))));
 
-function sendKey(key) {
-  send({ type: 'keypress', key });
+$('connect').onclick = connect;
+$('disconnect').onclick = disconnect;
+$('click').onclick = e => { mode = (mode + 1) % 3; e.target.textContent = modes[mode]; };
+$('kbdBtn').onclick = e => {
+  if (document.activeElement === kbd) return kbd.blur();
+  kbd.focus(); e.target.classList.add('on');
+};
+$('full').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => status('Fullscreen blocked'));
+  else status('Use Add to Home Screen for fullscreen');
+};
+$('hideBtn').onclick = e => { e.target.textContent = stage.classList.toggle('hide') ? 'Show' : 'Hide'; };
+$('quality').onchange = e => send({type:'quality', value:Number(e.target.value)});
+$('alpha').oninput = e => document.documentElement.style.setProperty('--a', e.target.value / 100);
+
+function run(){
+  const c = $('cmd').value.trim();
+  if (c && send({type:'shell', cmd:c})) { $('out').textContent = 'Running…'; $('cmd').value = ''; }
 }
-
-function toggleFullscreen() {
-  if (!document.fullscreenElement) {
-    screenWrap.requestFullscreen().catch(() => {});
-  } else {
-    document.exitFullscreen();
-  }
-}
-
-function toggleShellPanel() {
-  shellVisible = !shellVisible;
-  document.getElementById('shellBar').style.display = shellVisible ? 'flex' : 'none';
-}
-
-function sendShell() {
-  const el = document.getElementById('shellInput');
-  if (!el.value) return;
-  send({ type: 'shell', cmd: el.value });
-  el.value = '';
-}
-
-// ---- Floating menu ----
-const menuPanel = document.getElementById('menuPanel');
-const menuBtn = document.getElementById('menuBtn');
-
-function toggleMenu() {
-  menuPanel.classList.toggle('open');
-}
-
-// Tapping/clicking anywhere on the screen itself (not the menu or its
-// button) closes the menu, same as any normal dropdown.
-document.addEventListener('click', (e) => {
-  if (!menuPanel.contains(e.target) && e.target !== menuBtn) {
-    menuPanel.classList.remove('open');
-  }
-});
+$('run').onclick = run;
+$('cmd').onkeydown = e => { if (e.key === 'Enter') run(); };
 </script>
 </body>
 </html>

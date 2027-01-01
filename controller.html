@@ -35,6 +35,11 @@ label{display:flex;align-items:center;gap:8px}label input{flex:1;accent-color:va
 #bar{position:absolute;bottom:calc(8px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;white-space:nowrap}
 #kbd{position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px}
 #stage.hide .win,#stage.hide #status,#stage.hide #bar>:not(#hideBtn){display:none}
+#pads{position:absolute;inset:0;pointer-events:none}
+.pad{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:50%;padding:0;overflow:hidden}
+.editing .pad{border-style:dashed}.pad.sel{outline:3px solid var(--cy)}
+#top,#bar,.win{z-index:2}#edit{top:64px;max-height:45%}
+select{font:inherit;background:#1a0b2e;color:var(--ink);border:2px solid var(--ink);width:100%}
 </style>
 </head>
 <body>
@@ -43,6 +48,8 @@ label{display:flex;align-items:center;gap:8px}label input{flex:1;accent-color:va
     <img id="screen" alt="Remote PC screen">
     <div id="empty">No signal.<br>Enter your relay URL and pairing code, then press Connect.</div>
   </div>
+
+  <div id="pads"></div>
 
   <div id="top">
     <div id="status" class="glass" role="status"><span id="dot"></span><span id="text">Not connected</span></div>
@@ -80,9 +87,19 @@ label{display:flex;align-items:center;gap:8px}label input{flex:1;accent-color:va
     <div id="out">Output appears here.</div>
   </div>
 
+  <div id="edit" class="win glass">
+    <div>Drag buttons to move them. Tap one to change it.</div>
+    <div class="row"><button id="add">Add button</button><button id="wasd">Add WASD set</button></div>
+    <input id="pName" type="text" placeholder="Button name" maxlength="8">
+    <select id="pKey" aria-label="Key"></select>
+    <label>Size <input id="pSize" type="range" min="40" max="120" value="60"></label>
+    <div class="row"><button id="del">Delete</button><button id="done">Done</button></div>
+  </div>
+
   <div id="bar" class="glass">
+    <button id="pencil" aria-label="Edit game buttons">✎</button>
     <button id="click" title="Change tap type">Left</button>
-    <button id="kbdBtn">Keys</button>
+    <button id="kbdBtn">Show keys</button>
     <button data-open="menu">Menu</button>
     <button data-open="shell">Cmd</button>
     <button id="full">Full</button>
@@ -199,7 +216,7 @@ view.addEventListener('wheel', e => { e.preventDefault(); send({type:'scroll', d
 let prev = ' ';
 const reset = () => { kbd.value = prev = ' '; };
 kbd.addEventListener('focus', reset);
-kbd.addEventListener('blur', () => $('kbdBtn').classList.remove('on'));
+kbd.addEventListener('blur', () => { $('kbdBtn').classList.remove('on'); $('kbdBtn').textContent = 'Show keys'; });
 kbd.addEventListener('input', () => {
   const now = kbd.value;
   let i = 0;
@@ -236,8 +253,8 @@ $('connect').onclick = connect;
 $('disconnect').onclick = disconnect;
 $('click').onclick = e => { mode = (mode + 1) % 3; e.target.textContent = modes[mode]; };
 $('kbdBtn').onclick = e => {
-  if (document.activeElement === kbd) return kbd.blur();
-  kbd.focus(); e.target.classList.add('on');
+  if (e.target.classList.contains('on')) return kbd.blur();
+  kbd.blur(); kbd.focus(); e.target.classList.add('on'); e.target.textContent = 'Hide keys';
 };
 $('full').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -254,6 +271,88 @@ function run(){
 }
 $('run').onclick = run;
 $('cmd').onkeydown = e => { if (e.key === 'Enter') run(); };
+
+/* Custom game buttons */
+const KEYS = [...'abcdefghijklmnopqrstuvwxyz0123456789', 'space','shift','ctrl','alt','tab','esc','enter','up','down','left','right','f1','f2','f3','f4','f5','lmb','rmb'];
+KEYS.forEach(k => $('pKey').add(new Option(k, k)));
+let pads = [], sel = null, editing = false;
+const held = new Map();
+try { pads = JSON.parse(localStorage.getItem('pads')) || []; } catch {}
+const save = () => { try { localStorage.setItem('pads', JSON.stringify(pads)); } catch {} };
+
+function letGo(el){
+  const h = held.get(el);
+  if (!h) return;
+  clearInterval(h.timer); held.delete(el); el.classList.remove('on');
+  send({type:'release', key:h.key});
+}
+const letGoAll = () => [...held.keys()].forEach(letGo);
+addEventListener('blur', letGoAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) letGoAll(); });
+
+function draw(){
+  letGoAll();
+  $('pads').replaceChildren(...pads.map(p => {
+    const el = document.createElement('button');
+    el.className = 'pad' + (editing && p === sel ? ' sel' : '');
+    el.textContent = p.name;
+    const place = () => Object.assign(el.style, {left:p.x + '%', top:p.y + '%', width:p.size + 'px', height:p.size + 'px'});
+    place();
+    let drag = false;
+    el.oncontextmenu = e => e.preventDefault();
+    el.onpointerdown = e => {
+      e.preventDefault(); el.setPointerCapture(e.pointerId);
+      if (editing) {
+        drag = true; sel = p;
+        $('pName').value = p.name; $('pKey').value = p.key; $('pSize').value = p.size;
+        [...$('pads').children].forEach(c => c.classList.toggle('sel', c === el));
+        return;
+      }
+      letGo(el);
+      const msg = {type:'hold', key:p.key};
+      if (!send(msg)) return;
+      el.classList.add('on');
+      held.set(el, {key:p.key, timer:setInterval(() => send(msg), 400)});
+    };
+    el.onpointermove = e => {
+      if (!drag) return;
+      const r = stage.getBoundingClientRect();
+      p.x = Math.max(4, Math.min(96, (e.clientX - r.left) / r.width * 100));
+      p.y = Math.max(4, Math.min(96, (e.clientY - r.top) / r.height * 100));
+      place();
+    };
+    el.onpointerup = el.onpointercancel = () => { if (drag) { drag = false; save(); } letGo(el); };
+    return el;
+  }));
+}
+function setEditing(v){
+  editing = v; sel = null;
+  stage.classList.toggle('editing', v);
+  document.querySelectorAll('.win').forEach(w => w.classList.toggle('open', v && w.id === 'edit'));
+  kbd.blur(); draw();
+}
+function addPad(name, key, x, y){ sel = {name, key, x, y, size:60}; pads.push(sel); }
+$('pencil').onclick = () => setEditing(!editing);
+$('done').onclick = () => setEditing(false);
+$('add').onclick = () => {
+  const key = $('pKey').value;
+  addPad($('pName').value || key.toUpperCase(), key, 50, 65); save(); draw();
+};
+$('wasd').onclick = () => {
+  addPad('W','w',18,60); addPad('A','a',9,72); addPad('S','s',18,72); addPad('D','d',27,72);
+  addPad('Jump','space',88,72); save(); draw();
+};
+$('del').onclick = () => { pads = pads.filter(p => p !== sel); sel = null; save(); draw(); };
+const change = () => {
+  if (!sel) return;
+  sel.name = $('pName').value || sel.name; sel.key = $('pKey').value; sel.size = +$('pSize').value;
+  save(); draw();
+};
+$('pName').oninput = $('pKey').onchange = $('pSize').oninput = change;
+document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => {
+  if (editing) { editing = false; stage.classList.remove('editing'); draw(); }
+}));
+draw();
 </script>
 </body>
 </html>

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Controller</title>
+<style>
+  :root {
+    --bg: #111418; --panel: #1b1f26; --text: #e8eaed; --muted: #9aa3ad;
+    --accent: #4f8cff; --border: #2a2f37; --danger: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    display: flex; flex-direction: column; height: 100vh;
+  }
+  #setup {
+    padding: 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  #setup input {
+    background: #0f1115; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; flex: 1; min-width: 140px;
+  }
+  button {
+    background: var(--accent); color: white; border: none; border-radius: 6px;
+    padding: 8px 14px; cursor: pointer; font-size: 14px;
+  }
+  button.secondary { background: #2a2f37; }
+  button.danger { background: var(--danger); }
+  #status { font-size: 13px; color: var(--muted); padding: 0 16px; }
+  #screen-wrap {
+    flex: 1; overflow: auto; display: flex; align-items: flex-start;
+    justify-content: center; background: #000;
+  }
+  #screen { max-width: 100%; cursor: crosshair; display: block; }
+  #toolbar {
+    padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  #toolbar input[type=text] {
+    background: #0f1115; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; flex: 1; min-width: 160px;
+  }
+  #shellOutput {
+    background: #0f1115; color: #7fffa0; font-family: monospace; font-size: 12px;
+    padding: 10px 16px; max-height: 140px; overflow-y: auto; white-space: pre-wrap;
+    border-top: 1px solid var(--border); display: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <input id="relayUrl" type="text" placeholder="wss://your-relay.onrender.com" />
+  <input id="code" type="text" placeholder="pairing code" />
+  <button id="connectBtn" onclick="connect()">Connect</button>
+  <button class="secondary" onclick="disconnectAll()">Disconnect</button>
+</div>
+<div id="status">Not connected.</div>
+
+<div id="screen-wrap">
+  <img id="screen" alt="Remote screen will appear here once connected" />
+</div>
+
+<div id="toolbar">
+  <input id="typeInput" type="text" placeholder="Type text, press Enter to send" onkeydown="if(event.key==='Enter') sendType()"/>
+  <button class="secondary" onclick="sendKey('enter')">Enter</button>
+  <button class="secondary" onclick="sendKey('backspace')">⌫</button>
+  <button class="secondary" onclick="sendKey('tab')">Tab</button>
+  <button class="secondary" onclick="sendKey('esc')">Esc</button>
+  <button class="secondary" onclick="toggleShell()">Shell</button>
+</div>
+<div id="shellOutput"></div>
+<div id="toolbar" style="display:none" id="shellBar">
+  <input id="shellInput" type="text" placeholder="Windows command, e.g. dir" onkeydown="if(event.key==='Enter') sendShell()"/>
+  <button onclick="sendShell()">Run</button>
+</div>
+
+<script>
+let ws = null;
+const img = document.getElementById('screen');
+const statusEl = document.getElementById('status');
+const shellOutput = document.getElementById('shellOutput');
+let shellVisible = false;
+
+function setStatus(text, ok) {
+  statusEl.textContent = text;
+  statusEl.style.color = ok ? '#7fffa0' : '#9aa3ad';
+}
+
+function connect() {
+  const relay = document.getElementById('relayUrl').value.trim();
+  const code = document.getElementById('code').value.trim();
+  if (!relay || !code) { alert('Enter the relay URL and pairing code.'); return; }
+
+  const url = relay.replace(/\/$/, '') + '/ws/controller/' + encodeURIComponent(code);
+  ws = new WebSocket(url);
+  ws.binaryType = 'blob';
+  setStatus('Connecting…', false);
+
+  ws.onopen = () => setStatus('Connected. Waiting for the agent…', true);
+
+  ws.onmessage = (event) => {
+    if (event.data instanceof Blob) {
+      const urlObj = URL.createObjectURL(event.data);
+      const old = img.src;
+      img.src = urlObj;
+      img.onload = () => { if (old) URL.revokeObjectURL(old); };
+      setStatus('Live.', true);
+    } else {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'shell_result') {
+          shellOutput.style.display = 'block';
+          shellOutput.textContent = msg.output;
+        }
+      } catch (e) {}
+    }
+  };
+
+  ws.onclose = () => setStatus('Disconnected.', false);
+  ws.onerror = () => setStatus('Connection error — check the relay URL and code.', false);
+}
+
+function disconnectAll() {
+  if (ws) ws.close();
+  ws = null;
+  setStatus('Disconnected.', false);
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+// Translate a click on the (possibly scaled) <img> to the remote screen's
+// own pixel coordinates, using the image's natural size.
+function toRemoteCoords(event) {
+  const rect = img.getBoundingClientRect();
+  const scaleX = img.naturalWidth / rect.width;
+  const scaleY = img.naturalHeight / rect.height;
+  return {
+    x: Math.round((event.clientX - rect.left) * scaleX),
+    y: Math.round((event.clientY - rect.top) * scaleY),
+  };
+}
+
+img.addEventListener('click', (e) => {
+  const { x, y } = toRemoteCoords(e);
+  send({ type: 'click', x, y, button: 'left' });
+});
+
+img.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const { x, y } = toRemoteCoords(e);
+  send({ type: 'click', x, y, button: 'right' });
+});
+
+img.addEventListener('dblclick', (e) => {
+  const { x, y } = toRemoteCoords(e);
+  send({ type: 'doubleclick', x, y });
+});
+
+function sendType() {
+  const el = document.getElementById('typeInput');
+  if (!el.value) return;
+  send({ type: 'type', text: el.value });
+  el.value = '';
+}
+
+function sendKey(key) {
+  send({ type: 'keypress', key });
+}
+
+function toggleShell() {
+  shellVisible = !shellVisible;
+  document.getElementById('shellBar').style.display = shellVisible ? 'flex' : 'none';
+}
+
+function sendShell() {
+  const el = document.getElementById('shellInput');
+  if (!el.value) return;
+  send({ type: 'shell', cmd: el.value });
+  el.value = '';
+}
+</script>
+</body>
+</html>

@@ -32,28 +32,46 @@
   #status { font-size: 13px; color: var(--muted); padding: 0 16px; }
   #screen-wrap {
     flex: 1; overflow: auto; display: flex; align-items: flex-start;
-    justify-content: center; background: #000; outline: none; position: relative;
+    justify-content: center; background: #000; position: relative;
+    touch-action: none; /* we handle drag/scroll ourselves, don't let the page do it */
   }
-  #screen-wrap:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
   #screen-wrap:fullscreen { align-items: center; background: #000; }
   #screen-wrap:fullscreen #screen { max-height: 100vh; }
-  #screen { max-width: 100%; cursor: crosshair; display: block; }
-  #kbdHint {
-    position: absolute; top: 8px; left: 8px; font-size: 11px; color: var(--muted);
-    background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 4px; pointer-events: none;
+  #screen {
+    max-width: 100%; cursor: crosshair; display: block; user-select: none;
+    -webkit-user-drag: none;
   }
-  #toolbar {
+  #dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+    display: inline-block; margin-right: 6px; flex-shrink: 0;
+  }
+  #dot.live { background: #7fffa0; }
+  #dot.connecting { background: #ffd24f; }
+  #kbdHint {
+    position: absolute; top: 8px; left: 8px; font-size: 12px; color: var(--text);
+    background: rgba(0,0,0,.6); padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  }
+  #toolbar, #shellBar {
     padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--border);
     display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   }
-  #toolbar input[type=text] {
+  #toolbar input[type=text], #shellBar input[type=text] {
     background: #0f1115; color: var(--text); border: 1px solid var(--border);
     border-radius: 6px; padding: 8px 10px; flex: 1; min-width: 160px;
   }
+  #qualityWrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  #qualityWrap input[type=range] { width: 90px; }
   #shellOutput {
     background: #0f1115; color: #7fffa0; font-family: monospace; font-size: 12px;
     padding: 10px 16px; max-height: 140px; overflow-y: auto; white-space: pre-wrap;
     border-top: 1px solid var(--border); display: none;
+  }
+  /* Real input field, kept off-screen but focusable — focusing it is what
+     triggers the phone's own native keyboard. Not display:none/hidden,
+     since hidden fields can't be focused on most mobile browsers. */
+  #kbdInput {
+    position: fixed; top: -1000px; left: 0; width: 1px; height: 1px;
+    opacity: 0; border: none; padding: 0;
   }
 </style>
 </head>
@@ -64,25 +82,31 @@
   <input id="code" type="text" placeholder="pairing code" />
   <button id="connectBtn" onclick="connect()">Connect</button>
   <button class="secondary" onclick="disconnectAll()">Disconnect</button>
-  <button class="secondary" onclick="toggleFullscreen()">Fullscreen</button>
 </div>
-<div id="status">Not connected.</div>
+<div id="status"><span id="dot"></span><span id="statusText">Not connected.</span></div>
 
-<div id="screen-wrap" tabindex="0">
+<div id="screen-wrap">
   <img id="screen" alt="Remote screen will appear here once connected" />
-  <span id="kbdHint">Click here, then type — keys go to the remote PC</span>
+  <span id="kbdHint" onclick="openKeyboard()">⌨️ Tap for keyboard</span>
+  <input id="kbdInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
 </div>
 
 <div id="toolbar">
-  <input id="typeInput" type="text" placeholder="Type text, press Enter to send" onkeydown="if(event.key==='Enter') sendType()"/>
+  <button class="secondary" onclick="openKeyboard()">⌨️ Keyboard</button>
   <button class="secondary" onclick="sendKey('enter')">Enter</button>
   <button class="secondary" onclick="sendKey('backspace')">⌫</button>
   <button class="secondary" onclick="sendKey('tab')">Tab</button>
   <button class="secondary" onclick="sendKey('esc')">Esc</button>
+  <button class="secondary" onclick="toggleFullscreen()">⛶ Fullscreen</button>
   <button class="secondary" onclick="toggleShell()">Shell</button>
+  <div id="qualityWrap">
+    Clarity
+    <input id="qualitySlider" type="range" min="30" max="95" value="75"
+      oninput="send({type:'quality', value: parseInt(this.value)})">
+  </div>
 </div>
 <div id="shellOutput"></div>
-<div id="toolbar" style="display:none" id="shellBar">
+<div id="shellBar" style="display:none">
   <input id="shellInput" type="text" placeholder="Windows command, e.g. dir" onkeydown="if(event.key==='Enter') sendShell()"/>
   <button onclick="sendShell()">Run</button>
 </div>
@@ -90,13 +114,18 @@
 <script>
 let ws = null;
 const img = document.getElementById('screen');
-const statusEl = document.getElementById('status');
+const screenWrap = document.getElementById('screen-wrap');
+const kbdHint = document.getElementById('kbdHint');
+const kbdInput = document.getElementById('kbdInput');
+const dot = document.getElementById('dot');
+const statusText = document.getElementById('statusText');
 const shellOutput = document.getElementById('shellOutput');
 let shellVisible = false;
 
-function setStatus(text, ok) {
-  statusEl.textContent = text;
-  statusEl.style.color = ok ? '#7fffa0' : '#9aa3ad';
+function setStatus(text, state) {
+  // state: 'off' | 'connecting' | 'live'
+  statusText.textContent = text;
+  dot.className = state === 'live' ? 'live' : state === 'connecting' ? 'connecting' : '';
 }
 
 function connect() {
@@ -107,9 +136,9 @@ function connect() {
   const url = relay.replace(/\/$/, '') + '/ws/controller/' + encodeURIComponent(code);
   ws = new WebSocket(url);
   ws.binaryType = 'blob';
-  setStatus('Connecting…', false);
+  setStatus('Connecting…', 'connecting');
 
-  ws.onopen = () => setStatus('Connected. Waiting for the agent…', true);
+  ws.onopen = () => setStatus('Connected. Waiting for the agent…', 'connecting');
 
   ws.onmessage = (event) => {
     if (event.data instanceof Blob) {
@@ -117,7 +146,7 @@ function connect() {
       const old = img.src;
       img.src = urlObj;
       img.onload = () => { if (old) URL.revokeObjectURL(old); };
-      setStatus('Live.', true);
+      setStatus('Live.', 'live');
     } else {
       try {
         const msg = JSON.parse(event.data);
@@ -129,81 +158,170 @@ function connect() {
     }
   };
 
-  ws.onclose = () => setStatus('Disconnected.', false);
-  ws.onerror = () => setStatus('Connection error — check the relay URL and code.', false);
+  ws.onclose = () => setStatus('Disconnected.', 'off');
+  ws.onerror = () => setStatus('Connection error — check the relay URL and code.', 'off');
 }
 
 function disconnectAll() {
   if (ws) ws.close();
   ws = null;
-  setStatus('Disconnected.', false);
+  setStatus('Disconnected.', 'off');
 }
 
 function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
-// Translate a click on the (possibly scaled) <img> to the remote screen's
+// Translate a point on the (possibly scaled) <img> to the remote screen's
 // own pixel coordinates, using the image's natural size.
-function toRemoteCoords(event) {
+function toRemoteCoords(clientX, clientY) {
   const rect = img.getBoundingClientRect();
-  const scaleX = img.naturalWidth / rect.width;
-  const scaleY = img.naturalHeight / rect.height;
+  const scaleX = img.naturalWidth / rect.width || 1;
+  const scaleY = img.naturalHeight / rect.height || 1;
   return {
-    x: Math.round((event.clientX - rect.left) * scaleX),
-    y: Math.round((event.clientY - rect.top) * scaleY),
+    x: Math.round((clientX - rect.left) * scaleX),
+    y: Math.round((clientY - rect.top) * scaleY),
   };
 }
 
-img.addEventListener('click', (e) => {
-  const { x, y } = toRemoteCoords(e);
-  send({ type: 'click', x, y, button: 'left' });
-});
+// ---- Unified pointer handling (mouse AND touch) ----
+// A short tap/click = click. A press that moves = a real drag (mousedown
+// at the start point, moves while held, mouseup on release) so dragging
+// icons, selecting text, etc. actually works. A long press that doesn't
+// move = right-click, since touch has no right mouse button.
+const DRAG_THRESHOLD = 8;   // px of movement before it counts as a drag
+const LONG_PRESS_MS = 500;
 
-img.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  const { x, y } = toRemoteCoords(e);
-  send({ type: 'click', x, y, button: 'right' });
-});
+let press = null;       // {x, y, startTime, dragging}
+let pinch = null;       // two-finger scroll state
+
+function pointerDown(clientX, clientY) {
+  const { x, y } = toRemoteCoords(clientX, clientY);
+  press = { startX: x, startY: y, startTime: Date.now(), dragging: false };
+}
+
+function pointerMove(clientX, clientY) {
+  if (!press) return;
+  const { x, y } = toRemoteCoords(clientX, clientY);
+  if (!press.dragging) {
+    const moved = Math.hypot(x - press.startX, y - press.startY);
+    if (moved > DRAG_THRESHOLD) {
+      press.dragging = true;
+      send({ type: 'mousedown', x: press.startX, y: press.startY, button: 'left' });
+    }
+  }
+  if (press.dragging) send({ type: 'move', x, y });
+}
+
+function pointerUp(clientX, clientY) {
+  if (!press) return;
+  const { x, y } = toRemoteCoords(clientX, clientY);
+  if (press.dragging) {
+    send({ type: 'mouseup', x, y, button: 'left' });
+  } else {
+    const held = Date.now() - press.startTime;
+    send({ type: 'click', x, y, button: held > LONG_PRESS_MS ? 'right' : 'left' });
+  }
+  press = null;
+}
+
+// Mouse (desktop)
+screenWrap.addEventListener('mousedown', (e) => { e.preventDefault(); pointerDown(e.clientX, e.clientY); });
+window.addEventListener('mousemove', (e) => { if (press) pointerMove(e.clientX, e.clientY); });
+window.addEventListener('mouseup', (e) => { if (press) pointerUp(e.clientX, e.clientY); });
 
 img.addEventListener('dblclick', (e) => {
-  const { x, y } = toRemoteCoords(e);
+  const { x, y } = toRemoteCoords(e.clientX, e.clientY);
   send({ type: 'doubleclick', x, y });
 });
 
-function sendType() {
-  const el = document.getElementById('typeInput');
-  if (!el.value) return;
-  send({ type: 'type', text: el.value });
-  el.value = '';
+screenWrap.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  send({ type: 'scroll', dy: Math.round(-e.deltaY / 2) });
+}, { passive: false });
+
+// Touch (phone/tablet)
+screenWrap.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 2) {
+    pinch = { lastY: (e.touches[0].clientY + e.touches[1].clientY) / 2 };
+    press = null; // a second finger cancels any single-finger press
+  } else if (e.touches.length === 1) {
+    pinch = null;
+    const t = e.touches[0];
+    pointerDown(t.clientX, t.clientY);
+  }
+}, { passive: false });
+
+screenWrap.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (pinch && e.touches.length === 2) {
+    const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    send({ type: 'scroll', dy: Math.round(pinch.lastY - y) });
+    pinch.lastY = y;
+  } else if (press && e.touches.length === 1) {
+    const t = e.touches[0];
+    pointerMove(t.clientX, t.clientY);
+  }
+}, { passive: false });
+
+screenWrap.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (pinch) { pinch = null; return; }
+  if (press) {
+    const t = e.changedTouches[0];
+    pointerUp(t.clientX, t.clientY);
+  }
+}, { passive: false });
+
+// ---- Keyboard ----
+// Tapping the hint or the Keyboard button focuses a real (invisible)
+// text input, which is what makes the phone's own keyboard pop up —
+// autocorrect, emoji picker, number row switch, all of it, for free.
+function openKeyboard() {
+  kbdInput.value = '';
+  kbdInput.focus();
+  kbdHint.style.display = 'none';
 }
+
+kbdInput.addEventListener('blur', () => { kbdHint.style.display = 'block'; });
+
+kbdInput.addEventListener('keydown', (e) => {
+  // Printable letters/numbers are handled by the 'input' event below,
+  // since that's what actually fires reliably from on-screen keyboards.
+  // Here we only forward navigation keys and modifier combinations —
+  // things a soft keyboard usually can't generate an 'input' event for.
+  const navKeys = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete',
+                    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  if (e.ctrlKey || e.altKey || e.metaKey || navKeys.includes(e.key)) {
+    e.preventDefault();
+    const mods = [];
+    if (e.ctrlKey) mods.push('ctrl');
+    if (e.altKey) mods.push('alt');
+    if (e.shiftKey) mods.push('shift');
+    if (e.metaKey) mods.push('meta');
+    send({ type: 'keydown', key: e.key, mods });
+    kbdInput.value = '';
+  }
+});
+
+kbdInput.addEventListener('input', (e) => {
+  const val = e.target.value;
+  if (e.inputType === 'insertLineBreak') {
+    send({ type: 'keypress', key: 'enter' });
+  } else if (e.inputType === 'deleteContentBackward' && !val) {
+    send({ type: 'keypress', key: 'backspace' });
+  } else if (val) {
+    // Covers typed text, autocorrect swaps, predictive/swipe typing —
+    // whatever ended up in the field is what gets sent.
+    send({ type: 'type', text: val });
+  }
+  kbdInput.value = ''; // clear so the field never grows unbounded
+});
 
 function sendKey(key) {
   send({ type: 'keypress', key });
 }
-
-// Real keyboard: focus the screen area, then whatever you type is sent
-// to the remote PC directly, modifiers included (Ctrl+C, Ctrl+V, etc).
-const screenWrap = document.getElementById('screen-wrap');
-const kbdHint = document.getElementById('kbdHint');
-
-screenWrap.addEventListener('keydown', (e) => {
-  // Let browser/OS shortcuts that don't make sense to forward pass through
-  if (e.key === 'F11' || e.key === 'F5') return;
-
-  e.preventDefault();
-  kbdHint.style.display = 'none';
-
-  const mods = [];
-  if (e.ctrlKey) mods.push('ctrl');
-  if (e.altKey) mods.push('alt');
-  if (e.shiftKey) mods.push('shift');
-  if (e.metaKey) mods.push('meta');
-
-  send({ type: 'keydown', key: e.key, mods });
-});
-
-screenWrap.addEventListener('click', () => screenWrap.focus());
 
 function toggleFullscreen() {
   if (!document.fullscreenElement) {

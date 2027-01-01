@@ -41,6 +41,21 @@ KEYPRESS_MAP = {
     "win": "win", "ctrl_alt_del": None,  # blocked intentionally, see handle_command
 }
 
+# Maps a browser KeyboardEvent.key value to the name pyautogui expects.
+# Anything not listed here falls back to the raw key if it's a single
+# printable character (e.g. "a", "1", ";"), and is otherwise ignored.
+JS_KEY_MAP = {
+    " ": "space", "ArrowUp": "up", "ArrowDown": "down", "ArrowLeft": "left",
+    "ArrowRight": "right", "Enter": "enter", "Backspace": "backspace",
+    "Tab": "tab", "Escape": "esc", "Delete": "delete", "Home": "home",
+    "End": "end", "PageUp": "pageup", "PageDown": "pagedown",
+    "CapsLock": "capslock", "Insert": "insert",
+    "F1": "f1", "F2": "f2", "F3": "f3", "F4": "f4", "F5": "f5", "F6": "f6",
+    "F7": "f7", "F8": "f8", "F9": "f9", "F10": "f10", "F11": "f11", "F12": "f12",
+}
+
+MOD_MAP = {"ctrl": "ctrl", "alt": "alt", "shift": "shift", "meta": "win"}
+
 
 async def screenshot_loop(ws):
     while True:
@@ -100,6 +115,28 @@ async def handle_command(ws, raw: str):
         # ctrl_alt_del and unknown keys are ignored on purpose —
         # that combo can't be sent programmatically on Windows anyway,
         # and silently ignoring unknown keys is safer than guessing.
+
+    elif kind == "keydown":
+        raw_key = cmd.get("key", "")
+        mods = [MOD_MAP[m] for m in cmd.get("mods", []) if m in MOD_MAP]
+
+        # Never let the browser send the one OS combo it can't send anyway,
+        # and don't bother mapping a bare modifier press (ctrl alone, etc).
+        if raw_key in ("Control", "Alt", "Shift", "Meta"):
+            return
+        if "ctrl" in mods and "alt" in mods and raw_key == "Delete":
+            return
+
+        mapped = JS_KEY_MAP.get(raw_key)
+        if mapped is None and len(raw_key) == 1:
+            mapped = raw_key
+        if mapped is None:
+            return  # unrecognized key — ignore rather than guess
+
+        if mods:
+            pyautogui.hotkey(*mods, mapped)
+        else:
+            pyautogui.press(mapped)
 
     elif kind == "shell":
         output = run_shell(cmd.get("cmd", ""))
